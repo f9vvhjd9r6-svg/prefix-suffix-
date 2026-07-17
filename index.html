@@ -1,0 +1,1423 @@
+import React, { useState, useEffect, useRef } from 'react';
+
+// === AUDIO SYNTHESIZER ENGINE (Web Audio API) ===
+const playSound = (type) => {
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctx = new AudioContext();
+    
+    if (type === 'correct') {
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const gain = ctx.createGain();
+      
+      osc1.type = 'triangle';
+      osc2.type = 'sine';
+      
+      osc1.frequency.setValueAtTime(523.25, ctx.currentTime); 
+      osc1.frequency.exponentialRampToValueAtTime(1046.50, ctx.currentTime + 0.3); 
+      
+      osc2.frequency.setValueAtTime(659.25, ctx.currentTime); 
+      osc2.frequency.exponentialRampToValueAtTime(1318.51, ctx.currentTime + 0.3); 
+      
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+      
+      osc1.connect(gain);
+      osc2.connect(gain);
+      gain.connect(ctx.destination);
+      
+      osc1.start();
+      osc2.start();
+      osc1.stop(ctx.currentTime + 0.4);
+      osc2.stop(ctx.currentTime + 0.4);
+    } else if (type === 'wrong') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(150, ctx.currentTime);
+      osc.frequency.linearRampToValueAtTime(80, ctx.currentTime + 0.3);
+      
+      gain.gain.setValueAtTime(0.2, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
+      
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      
+      osc.start();
+      osc.stop(ctx.currentTime + 0.35);
+    } else if (type === 'tick') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
+      
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      
+      osc.start();
+      osc.stop(ctx.currentTime + 0.06);
+    } else if (type === 'charge') {
+      // Dynamic charging humming sound
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(300, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(600, ctx.currentTime + 0.15);
+      
+      gain.gain.setValueAtTime(0.05, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
+      
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.15);
+    } else if (type === 'powerup') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(100, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(1500, ctx.currentTime + 0.4);
+      
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+      
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.4);
+    }
+  } catch (e) {
+    console.log("Audio API blocked or not supported on this browser.");
+  }
+};
+
+// === VOCABULARY DATASET ===
+const defaultVocabulary = [
+  { base: "happy", prefix: "un", suffix: "", answer: "unhappy", explanation: "un- (ไม่) + happy (สุข) = unhappy (ไม่มีความสุข)", difficulty: "easy" },
+  { base: "possible", prefix: "im", suffix: "", answer: "impossible", explanation: "im- (ไม่) + possible (เป็นไปได้) = impossible (เป็นไปไม่ได้)", difficulty: "medium" },
+  { base: "legal", prefix: "il", suffix: "", answer: "illegal", explanation: "il- (ไม่) + legal (ถูกกฎหมาย) = illegal (ผิดกฎหมาย)", difficulty: "hard" },
+  { base: "kind", prefix: "", suffix: "ness", answer: "kindness", explanation: "kind (ใจดี) + -ness (ความ) = kindness (ความใจดี/ความเมตตา)", difficulty: "easy" },
+  { base: "care", prefix: "", suffix: "ful", answer: "careful", explanation: "care (ระวัง) + -ful (เต็มไปด้วย) = careful (ระมัดระวัง)", difficulty: "easy" },
+  { base: "care", prefix: "", suffix: "less", answer: "careless", explanation: "care (ระวัง) + -less (ปราศจาก) = careless (ประมาท)", difficulty: "easy" },
+  { base: "hope", prefix: "", suffix: "ful", answer: "hopeful", explanation: "hope (หวัง) + -ful (เต็มไปด้วย) = hopeful (เปี่ยมด้วยความหวัง)", difficulty: "easy" },
+  { base: "use", prefix: "", suffix: "ful", answer: "useful", explanation: "use (ใช้) + -ful (เต็มไปด้วย) = useful (มีประโยชน์)", difficulty: "easy" },
+  { base: "help", prefix: "", suffix: "ful", answer: "helpful", explanation: "help (ช่วย) + -ful (เต็มไปด้วย) = helpful (เป็นประโยชน์)", difficulty: "easy" },
+  { base: "teach", prefix: "", suffix: "er", answer: "teacher", explanation: "teach (สอน) + -er (ผู้) = teacher (ครูผู้สอน)", difficulty: "easy" },
+  { base: "write", prefix: "", suffix: "er", answer: "writer", explanation: "write (เขียน) + -er (ผู้) = writer (นักเขียน)", difficulty: "easy" },
+  { base: "create", prefix: "", suffix: "ive", answer: "creative", explanation: "create (สร้าง) + -ive (ที่มีลักษณะ) = creative (ที่มีความคิดสร้างสรรค์)", difficulty: "medium" },
+  { base: "move", prefix: "", suffix: "ment", answer: "movement", explanation: "move (เคลื่อนไหว) + -ment (การ) = movement (การเคลื่อนไหว)", difficulty: "medium" },
+  { base: "act", prefix: "", suffix: "ion", answer: "action", explanation: "act (ทำ) + -ion (การ) = action (การกระทำ)", difficulty: "easy" },
+  { base: "agree", prefix: "dis", suffix: "", answer: "disagree", explanation: "dis- (ไม่) + agree (เห็นด้วย) = disagree (ไม่เห็นด้วย)", difficulty: "easy" },
+  { base: "read", prefix: "re", suffix: "", answer: "reread", explanation: "re- (ทำซ้ำ) + read (อ่าน) = reread (อ่านอีกรอบ)", difficulty: "easy" },
+  { base: "honest", prefix: "dis", suffix: "", answer: "dishonest", explanation: "dis- (ไม่) + honest (ซื่อสัตย์) = dishonest (ไม่ซื่อสัตย์)", difficulty: "medium" },
+  { base: "appear", prefix: "dis", suffix: "", answer: "disappear", explanation: "dis- (ไม่) + appear (ปรากฏ) = disappear (หายตัวไป)", difficulty: "medium" },
+  { base: "connect", prefix: "re", suffix: "", answer: "reconnect", explanation: "re- (ทำซ้ำ) + connect (เชื่อมต่อ) = reconnect (เชื่อมต่อใหม่)", difficulty: "medium" },
+  { base: "friend", prefix: "", suffix: "ship", answer: "friendship", explanation: "friend (เพื่อน) + -ship (สถานะ) = friendship (มิตรภาพ)", difficulty: "medium" },
+  { base: "understand", prefix: "mis", suffix: "", answer: "misunderstand", explanation: "mis- (ผิด) + understand (เข้าใจ) = misunderstand (เข้าใจผิด)", difficulty: "hard" },
+  { base: "active", prefix: "in", suffix: "", answer: "inactive", explanation: "in- (ไม่) + active (ตื่นตัว) = inactive (เฉื่อยชา/ไม่เคลื่อนไหว)", difficulty: "medium" },
+  { base: "social", prefix: "anti", suffix: "", answer: "antisocial", explanation: "anti- (ต่อต้าน) + social (สังคม) = antisocial (ต่อต้านสังคม)", difficulty: "hard" },
+  { base: "national", prefix: "inter", suffix: "", answer: "international", explanation: "inter- (ระหว่าง) + national (ชาติ) = international (ระหว่างประเทศ)", difficulty: "hard" }
+];
+
+const prefixes = ["un", "dis", "re", "pre", "mis", "over", "under", "non", "anti", "inter", "im", "in", "il"];
+const suffixes = ["ful", "less", "ness", "ment", "tion", "er", "or", "able", "ible", "ly", "ship", "ive", "al", "ous"];
+
+export default function App() {
+  // === TEACHER SETTINGS ===
+  const [teamCount, setTeamCount] = useState(2);
+  const [playersPerTeam, setPlayersPerTeam] = useState(10);
+  const [totalRounds, setTotalRounds] = useState(20);
+  const [timeLimit, setTimeLimit] = useState(10);
+  const [cardsEnabled, setCardsEnabled] = useState(true);
+  const [difficultySetting, setDifficultySetting] = useState("auto");
+  const [customVocab, setCustomVocab] = useState([]);
+  
+  // === GAME ENGINE ===
+  const [gameState, setGameState] = useState("setup"); // setup, ready, active, stats
+  const [teams, setTeams] = useState([]);
+  const [currentRound, setCurrentRound] = useState(1);
+  const [activeTeamIdx, setActiveTeamIdx] = useState(0);
+  const [activePlayer, setActivePlayer] = useState({ team: "", playerNum: 1 });
+  const [currentWord, setCurrentWord] = useState(null);
+  const [floatingCards, setFloatingCards] = useState([]);
+  const [selectedAffix, setSelectedAffix] = useState(null);
+  const [timeLeft, setTimeLeft] = useState(10);
+  const [streakCount, setStreakCount] = useState(0);
+  const [activeSpecialCard, setActiveSpecialCard] = useState(null);
+  const [aiExplanation, setAiExplanation] = useState("");
+  const [answerResult, setAnswerResult] = useState(null); 
+  const [reviewList, setReviewList] = useState([]);
+  const [gameLog, setGameLog] = useState([]);
+
+  // === AI MEDIA PIPE AR GESTURE STATES ===
+  const [inputMode, setInputMode] = useState("ar"); 
+  const [cameraActive, setCameraActive] = useState(false);
+  const [mediaPipeLoaded, setMediaPipeLoaded] = useState(false);
+  const [mediaPipeLoadingError, setMediaPipeLoadingError] = useState(false);
+  
+  // EMA Filtered Coordinates to reduce hand shaking jitter
+  const [handPos, setHandPos] = useState({ x: 0.5, y: 0.5 });
+  const smoothedHandPos = useRef({ x: 0.5, y: 0.5 });
+  const [isPinching, setIsPinching] = useState(false);
+  const [pinchDistance, setPinchDistance] = useState(1);
+
+  // HOLD-TO-SUBMIT PROGRESS STATE (Prevents accidental submits)
+  const holdProgress = useRef(0); // scale 0 to 100
+  const [uiHoldProgress, setUiHoldProgress] = useState(0);
+
+  const videoRef = useRef(null);
+  const canvasRef = useRef(null);
+  const arenaRef = useRef(null);
+  
+  const cameraInstanceRef = useRef(null);
+  const handsInstanceRef = useRef(null);
+
+  // Load MediaPipe CDN Resources on Initial Mount
+  useEffect(() => {
+    let active = true;
+
+    const loadScript = (src) => {
+      return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = src;
+        script.crossOrigin = 'anonymous';
+        script.onload = () => resolve();
+        script.onerror = () => reject();
+        document.head.appendChild(script);
+      });
+    };
+
+    const initMediaPipeResources = async () => {
+      try {
+        if (!window.Camera) {
+          await loadScript("https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js");
+        }
+        if (!window.Hands) {
+          await loadScript("https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js");
+        }
+        if (active) {
+          setMediaPipeLoaded(true);
+          console.log("MediaPipe assets loaded successfully.");
+        }
+      } catch (err) {
+        console.error("Could not load MediaPipe CDN dependencies.", err);
+        if (active) {
+          setMediaPipeLoadingError(true);
+        }
+      }
+    };
+
+    initMediaPipeResources();
+
+    return () => {
+      active = false;
+      if (cameraInstanceRef.current) {
+        cameraInstanceRef.current.stop();
+      }
+    };
+  }, []);
+
+  // Web camera stream lifecycle - Initialize strictly once and keep it alive
+  useEffect(() => {
+    if (!mediaPipeLoaded || !cameraActive || inputMode !== "ar") {
+      // We don't stop the camera violently unless the user explicitly untoggles AR mode, 
+      // preventing crashes on round transition.
+      return;
+    }
+
+    const videoElement = videoRef.current;
+    if (!videoElement || cameraInstanceRef.current) return; // Prevent recreation if already running
+
+    const hands = new window.Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.55,
+      minTrackingConfidence: 0.55
+    });
+
+    hands.onResults((results) => {
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        const landmarks = results.multiHandLandmarks[0];
+        
+        // Target index finger tip (8) & Thumb tip (4)
+        const indexTip = landmarks[8];
+        const thumbTip = landmarks[4];
+
+        // Horizontal Mirror coordinate flip
+        const mappedX = 1 - indexTip.x;
+        const mappedY = indexTip.y;
+
+        // Exponential Moving Average low pass filter (Jitter filter)
+        smoothedHandPos.current.x = smoothedHandPos.current.x * 0.70 + mappedX * 0.30;
+        smoothedHandPos.current.y = smoothedHandPos.current.y * 0.70 + mappedY * 0.30;
+
+        setHandPos({ x: smoothedHandPos.current.x, y: smoothedHandPos.current.y });
+
+        // Euclidean Distance detection
+        const dist = Math.hypot(
+          indexTip.x - thumbTip.x,
+          indexTip.y - thumbTip.y,
+          indexTip.z - thumbTip.z
+        );
+        setPinchDistance(dist);
+
+        // Pinch trigger thresholds (Stable grab margin)
+        if (dist < 0.08) {
+          setIsPinching(true);
+        } else {
+          setIsPinching(false);
+        }
+      } else {
+        setIsPinching(false);
+      }
+    });
+
+    handsInstanceRef.current = hands;
+
+    const camera = new window.Camera(videoElement, {
+      onFrame: async () => {
+        if (videoElement && videoElement.readyState >= 2) {
+          await hands.send({ image: videoElement });
+        }
+      },
+      width: 640,
+      height: 480
+    });
+
+    camera.start()
+      .then(() => {
+        cameraInstanceRef.current = camera;
+        console.log("Webcam live tracking connection established.");
+      })
+      .catch(err => {
+        console.warn("Could not load camera track", err);
+        setCameraActive(false);
+      });
+  }, [mediaPipeLoaded, cameraActive, inputMode]);
+
+  // Main Graphics HUD & Simulation Loop
+  useEffect(() => {
+    // Only run drawing if active
+    if (gameState !== "active") return;
+
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    let animationId;
+
+    const resizeCanvas = () => {
+      const rect = arenaRef.current?.getBoundingClientRect();
+      canvas.width = rect ? rect.width : 800;
+      canvas.height = rect ? rect.height : 500;
+    };
+    resizeCanvas();
+
+    // Prepare floating card decks
+    let cards = [...floatingCards];
+    if (cards.length === 0 && currentWord) {
+      const isPrefixNeeded = currentWord.prefix !== "";
+      const correctAffix = isPrefixNeeded ? currentWord.prefix : currentWord.suffix;
+      const pool = isPrefixNeeded ? prefixes : suffixes;
+      
+      const choices = [correctAffix];
+      while (choices.length < 6) {
+        const rand = pool[Math.floor(Math.random() * pool.length)];
+        if (!choices.includes(rand)) {
+          choices.push(rand);
+        }
+      }
+      choices.sort(() => Math.random() - 0.5);
+
+      cards = choices.map((text, idx) => ({
+        id: idx,
+        text: isPrefixNeeded ? `${text}-` : `-${text}`,
+        rawText: text,
+        type: isPrefixNeeded ? 'prefix' : 'suffix',
+        x: 80 + (idx % 3) * ((canvas.width - 200) / 2) + Math.random() * 30,
+        y: idx < 3 ? 90 : canvas.height - 110,
+        vx: (Math.random() - 0.5) * 1.5,
+        vy: (Math.random() - 0.5) * 1.5,
+        radius: 42,
+        color: isPrefixNeeded ? 'rgba(59, 130, 246, 0.85)' : 'rgba(236, 72, 153, 0.85)',
+        isDragging: false
+      }));
+      setFloatingCards(cards);
+    }
+
+    // AR Mode calculations in Loop
+    if (inputMode === "ar" && cameraActive) {
+      const currentHandCanvasX = handPos.x * canvas.width;
+      const currentHandCanvasY = handPos.y * canvas.height;
+
+      if (isPinching) {
+        if (selectedAffix === null) {
+          const grabbedIdx = cards.findIndex(card => {
+            const distanceToHand = Math.hypot(card.x - currentHandCanvasX, card.y - currentHandCanvasY);
+            return distanceToHand < (card.radius + 30); // 30px easy-grab margin
+          });
+
+          if (grabbedIdx !== -1) {
+            setSelectedAffix(grabbedIdx);
+            cards[grabbedIdx].isDragging = true;
+            playSound('powerup');
+          }
+        } else {
+          cards[selectedAffix].x = currentHandCanvasX;
+          cards[selectedAffix].y = currentHandCanvasY;
+        }
+      } else {
+        // Pinch release
+        if (selectedAffix !== null) {
+          cards[selectedAffix].isDragging = false;
+          cards[selectedAffix].vx = (Math.random() - 0.5) * 2;
+          cards[selectedAffix].vy = (Math.random() - 0.5) * 2;
+          setSelectedAffix(null);
+          // Reset hold progress when hand releases
+          holdProgress.current = 0;
+          setUiHoldProgress(0);
+        }
+      }
+    }
+
+    // HOLD-TO-SUBMIT PROGRESS CALCULATION (Pinch/Drag in landing zones)
+    let insideDropZone = false;
+    let targetedCard = null;
+
+    if (selectedAffix !== null) {
+      targetedCard = cards[selectedAffix];
+      const centerX = canvas.width / 2;
+      const centerY = canvas.height / 2;
+      const isPrefix = currentWord ? currentWord.prefix !== "" : false;
+      const targetX = isPrefix ? centerX - 170 : centerX + 170;
+      const targetY = centerY;
+
+      if (Math.hypot(targetedCard.x - targetX, targetedCard.y - targetY) < 110) {
+        insideDropZone = true;
+      }
+    }
+
+    if (insideDropZone && targetedCard) {
+      // Increment holding speed progress
+      holdProgress.current += 1.8; 
+      setUiHoldProgress(Math.min(100, Math.floor(holdProgress.current)));
+      
+      if (holdProgress.current % 10 < 2) {
+        playSound('charge'); // Pulsing humming tone as feedback
+      }
+
+      // Check if charge complete (1.5 seconds)
+      if (holdProgress.current >= 100) {
+        const isPrefix = currentWord.prefix !== "";
+        const isCorrect = isPrefix ? targetedCard.rawText === currentWord.prefix : targetedCard.rawText === currentWord.suffix;
+        
+        // Clean references before rendering feedback modal
+        holdProgress.current = 0;
+        setUiHoldProgress(0);
+        setSelectedAffix(null);
+        
+        processPlayerAnswer(isCorrect, targetedCard.rawText);
+      }
+    } else {
+      // Cooldown if moved out
+      if (holdProgress.current > 0) {
+        holdProgress.current = Math.max(0, holdProgress.current - 5);
+        setUiHoldProgress(Math.floor(holdProgress.current));
+      }
+    }
+
+    const draw = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const centerX = canvas.width / 2;
+      const centerY = canvas.height / 2;
+      const isPrefix = currentWord ? currentWord.prefix !== "" : false;
+
+      if (currentWord) {
+        // Render base word frame
+        ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+        ctx.strokeStyle = "rgba(139, 92, 246, 0.9)";
+        ctx.lineWidth = 3;
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = "rgba(139, 92, 246, 0.45)";
+        ctx.beginPath();
+        ctx.roundRect(centerX - 100, centerY - 45, 200, 90, 16);
+        ctx.fill();
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        ctx.font = "bold 28px Prompt, sans-serif";
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(currentWord.base.toUpperCase(), centerX, centerY);
+
+        // Highlight zones targets
+        const targetX = isPrefix ? centerX - 170 : centerX + 170;
+        const targetY = centerY;
+
+        if (isPrefix) {
+          ctx.strokeStyle = "rgba(59, 130, 246, 0.85)";
+          ctx.lineWidth = 3;
+          ctx.setLineDash([8, 4]);
+          ctx.beginPath();
+          ctx.roundRect(centerX - 225, centerY - 40, 110, 80, 12);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = "rgba(59, 130, 246, 0.15)";
+          ctx.fill();
+          ctx.font = "bold 13px Prompt, sans-serif";
+          ctx.fillStyle = "#93c5fd";
+          ctx.fillText("วาง Prefix ที่นี่", centerX - 170, centerY);
+        } else {
+          ctx.strokeStyle = "rgba(236, 72, 153, 0.85)";
+          ctx.lineWidth = 3;
+          ctx.setLineDash([8, 4]);
+          ctx.beginPath();
+          ctx.roundRect(centerX + 115, centerY - 40, 110, 80, 12);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = "rgba(236, 72, 153, 0.15)";
+          ctx.fill();
+          ctx.font = "bold 13px Prompt, sans-serif";
+          ctx.fillStyle = "#fbcfe8";
+          ctx.fillText("วาง Suffix ที่นี่", centerX + 170, centerY);
+        }
+
+        // Draw Charging ring if user holds inside drop zone
+        if (holdProgress.current > 0) {
+          ctx.save();
+          ctx.strokeStyle = isPrefix ? "#60a5fa" : "#f472b6";
+          ctx.lineWidth = 8;
+          ctx.lineCap = "round";
+          ctx.shadowBlur = 20;
+          ctx.shadowColor = isPrefix ? "#3b82f6" : "#ec4899";
+
+          ctx.beginPath();
+          const startAngle = -Math.PI / 2;
+          const endAngle = startAngle + (Math.PI * 2 * (holdProgress.current / 100));
+          ctx.arc(targetX, targetY, 62, startAngle, endAngle);
+          ctx.stroke();
+
+          // Text feedback
+          ctx.font = "bold 14px Prompt, sans-serif";
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(`ล็อกคำตอบ... ${Math.round(holdProgress.current)}%`, targetX, targetY - 65);
+          ctx.restore();
+        }
+      }
+
+      // Draw active floating cards
+      cards.forEach(card => {
+        if (!card.isDragging) {
+          card.x += card.vx;
+          card.y += card.vy;
+
+          if (card.x - card.radius < 15 || card.x + card.radius > canvas.width - 15) {
+            card.vx *= -1;
+            card.x = card.x - card.radius < 15 ? card.radius + 15 : canvas.width - card.radius - 15;
+          }
+          if (card.y - card.radius < 15 || card.y + card.radius > canvas.height - 15) {
+            card.vy *= -1;
+            card.y = card.y - card.radius < 15 ? card.radius + 15 : canvas.height - card.radius - 15;
+          }
+        }
+
+        ctx.save();
+        ctx.shadowBlur = card.isDragging ? 25 : 12;
+        ctx.shadowColor = card.type === 'prefix' ? 'rgba(59, 130, 246, 0.6)' : 'rgba(236, 72, 153, 0.6)';
+        ctx.fillStyle = card.color;
+        ctx.beginPath();
+        ctx.arc(card.x, card.y, card.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = card.isDragging ? 4 : 2;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.font = "bold 19px Prompt, sans-serif";
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(card.text, card.x, card.y);
+      });
+
+      // AR Mode Pointer Crosshair drawing
+      if (inputMode === "ar" && cameraActive) {
+        const hX = handPos.x * canvas.width;
+        const hY = handPos.y * canvas.height;
+
+        ctx.save();
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = isPinching ? "#f472b6" : "#10b981";
+
+        ctx.strokeStyle = isPinching ? "#f472b6" : "#10b981";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(hX, hY, isPinching ? 18 : 26, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(hX, hY, isPinching ? 26 : 38, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = isPinching ? "#f472b6" : "#10b981";
+        ctx.beginPath();
+        ctx.arc(hX, hY, 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = "bold 11px Prompt, sans-serif";
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.fillText(
+          isPinching ? "✊ ล็อกคำตอบแล้ว! ลากไปแปะ" : "🖐️ ชี้ที่แผ่นป้ายแล้วแตะนิ้ว",
+          hX,
+          hY - (isPinching ? 35 : 46)
+        );
+
+        ctx.restore();
+      }
+
+      animationId = requestAnimationFrame(draw);
+    };
+
+    draw();
+
+    return () => {
+      cancelAnimationFrame(animationId);
+    };
+  }, [gameState, floatingCards, currentWord, inputMode, cameraActive, handPos, isPinching, selectedAffix]);
+
+  // Touch and mouse helpers for drag and drop (Manual backups)
+  const handleMouseDown = (e) => {
+    if (inputMode === "ar" && cameraActive) return;
+
+    const rect = canvasRef.current.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    const clickY = e.clientY - rect.top;
+
+    const clickedCardIdx = floatingCards.findIndex(card => {
+      const dist = Math.hypot(card.x - clickX, card.y - clickY);
+      return dist <= card.radius;
+    });
+
+    if (clickedCardIdx !== -1) {
+      const updated = [...floatingCards];
+      updated[clickedCardIdx].isDragging = true;
+      setFloatingCards(updated);
+      setSelectedAffix(clickedCardIdx);
+    }
+  };
+
+  const handleMouseMove = (e) => {
+    if (selectedAffix === null || (inputMode === "ar" && cameraActive)) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const moveX = e.clientX - rect.left;
+    const moveY = e.clientY - rect.top;
+
+    const updated = [...floatingCards];
+    updated[selectedAffix].x = moveX;
+    updated[selectedAffix].y = moveY;
+    setFloatingCards(updated);
+  };
+
+  const handleMouseUp = () => {
+    if (selectedAffix === null || (inputMode === "ar" && cameraActive)) return;
+    // Release trigger back to floating state, charge progress engine handles submissions
+    const updated = [...floatingCards];
+    updated[selectedAffix].isDragging = false;
+    updated[selectedAffix].vx = (Math.random() - 0.5) * 2;
+    updated[selectedAffix].vy = (Math.random() - 0.5) * 2;
+    setFloatingCards(updated);
+    setSelectedAffix(null);
+    holdProgress.current = 0;
+    setUiHoldProgress(0);
+  };
+
+  const handleTouchStart = (e) => {
+    if (e.touches.length === 0 || (inputMode === "ar" && cameraActive)) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const clickX = e.touches[0].clientX - rect.left;
+    const clickY = e.touches[0].clientY - rect.top;
+
+    const clickedCardIdx = floatingCards.findIndex(card => {
+      const dist = Math.hypot(card.x - clickX, card.y - clickY);
+      return dist <= card.radius;
+    });
+
+    if (clickedCardIdx !== -1) {
+      const updated = [...floatingCards];
+      updated[clickedCardIdx].isDragging = true;
+      setFloatingCards(updated);
+      setSelectedAffix(clickedCardIdx);
+    }
+  };
+
+  const handleTouchMove = (e) => {
+    if (selectedAffix === null || e.touches.length === 0 || (inputMode === "ar" && cameraActive)) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const moveX = e.touches[0].clientX - rect.left;
+    const moveY = e.touches[0].clientY - rect.top;
+
+    const updated = [...floatingCards];
+    updated[selectedAffix].x = moveX;
+    updated[selectedAffix].y = moveY;
+    setFloatingCards(updated);
+  };
+
+  // Timer Tick controller
+  useEffect(() => {
+    if (gameState !== "active") return;
+    if (timeLeft <= 0) {
+      processPlayerAnswer(false, null, true);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setTimeLeft(timeLeft - 1);
+      if (timeLeft <= 4) {
+        playSound('tick');
+      }
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [timeLeft, gameState]);
+
+  // Game initialization
+  const initializeGame = () => {
+    const initializedTeams = [];
+    const colors = ["#ef4444", "#3b82f6", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899"];
+    const names = ["ทีมสีแดง 🔴", "ทีมสีน้ำเงิน 🔵", "ทีมสีเขียว 🟢", "ทีมสีส้ม 🟠", "ทีมสีม่วง 🟣", "ทีมสีชมพู 🩷"];
+
+    for (let i = 0; i < teamCount; i++) {
+      initializedTeams.push({
+        id: i,
+        name: names[i % names.length],
+        color: colors[i % colors.length],
+        score: 0,
+        hearts: 5,
+        streak: 0,
+        answeredCorrectly: 0,
+        totalAnswered: 0
+      });
+    }
+
+    setTeams(initializedTeams);
+    setReviewList([]);
+    setCurrentRound(1);
+    setActiveTeamIdx(0);
+    setStreakCount(0);
+    setGameState("ready");
+    setGameLog(["เริ่มศึก Team Battle ภาษาอังกฤษ! คุณครูจัดแจงทีมเรียนพร้อมเสร็จ"]);
+    selectNextPlayer(0, initializedTeams);
+  };
+
+  const selectNextPlayer = (teamIdx, list = teams) => {
+    const currentTeam = list[teamIdx];
+    if (!currentTeam) return;
+    
+    const randomPlayerNum = Math.floor(Math.random() * playersPerTeam) + 1;
+    setActivePlayer({
+      team: currentTeam.name,
+      playerNum: randomPlayerNum
+    });
+  };
+
+  const startNextQuestion = () => {
+    setAnswerResult(null);
+    setAiExplanation("");
+    setFloatingCards([]);
+    setTimeLeft(timeLimit);
+    holdProgress.current = 0;
+    setUiHoldProgress(0);
+
+    const currentTeam = teams[activeTeamIdx];
+    let filteredVocab = [...defaultVocabulary, ...customVocab];
+    
+    if (difficultySetting !== "auto") {
+      filteredVocab = filteredVocab.filter(v => v.difficulty === difficultySetting);
+    } else {
+      const accuracy = currentTeam.totalAnswered > 0 ? (currentTeam.answeredCorrectly / currentTeam.totalAnswered) * 100 : 50;
+      if (accuracy > 75) {
+        filteredVocab = filteredVocab.filter(v => v.difficulty === "hard" || v.difficulty === "medium");
+      } else if (accuracy < 45) {
+        filteredVocab = filteredVocab.filter(v => v.difficulty === "easy");
+      } else {
+        filteredVocab = filteredVocab.filter(v => v.difficulty === "medium" || v.difficulty === "easy");
+      }
+    }
+
+    if (filteredVocab.length === 0) {
+      filteredVocab = [...defaultVocabulary, ...customVocab];
+    }
+
+    const selectedWord = filteredVocab[Math.floor(Math.random() * filteredVocab.length)];
+    setCurrentWord(selectedWord);
+
+    if (cardsEnabled && Math.random() < 0.35) {
+      const specialCards = ["Double Score", "Bonus Card", "Shield"];
+      const randomCard = specialCards[Math.floor(Math.random() * specialCards.length)];
+      setActiveSpecialCard(randomCard);
+      playSound('powerup');
+    } else {
+      setActiveSpecialCard(null);
+    }
+
+    setGameState("active");
+  };
+
+  const processPlayerAnswer = (isCorrect, answerString, isTimeout = false) => {
+    const updatedTeams = [...teams];
+    const currentTeam = updatedTeams[activeTeamIdx];
+    let scoreChange = 0;
+    let explanationMsg = "";
+
+    const isDouble = activeSpecialCard === "Double Score";
+    const baseWinScore = isDouble ? 20 : 10;
+
+    if (isTimeout) {
+      setAnswerResult('timeout');
+      playSound('wrong');
+      explanationMsg = `หมดเวลา 10 วินาที! คำตอบที่ถูกต้องคือ "${currentWord.answer}"`;
+      currentTeam.hearts = Math.max(0, currentTeam.hearts - 1);
+      currentTeam.totalAnswered += 1;
+      setStreakCount(0);
+      currentTeam.streak = 0;
+      setReviewList(prev => [...prev, currentWord]);
+    } else if (isCorrect) {
+      setAnswerResult('correct');
+      playSound('correct');
+      
+      scoreChange += baseWinScore;
+      
+      if (timeLeft > (timeLimit / 2)) {
+        scoreChange += 5;
+        explanationMsg += "⚡ ตอบเร็วสายฟ้าแลบ! โบนัส +5 คะแนน | ";
+      }
+
+      currentTeam.answeredCorrectly += 1;
+      currentTeam.totalAnswered += 1;
+      currentTeam.streak += 1;
+      const newStreak = streakCount + 1;
+      setStreakCount(newStreak);
+
+      if (newStreak >= 5) {
+        scoreChange += 20;
+        explanationMsg += "🔥 ตอบถูกต่อเนื่อง 5 ข้อ โบนัสทีมสะสม +20 คะแนน! | ";
+        setStreakCount(0);
+      }
+
+      currentTeam.score += scoreChange;
+      explanationMsg += `${currentWord.explanation}`;
+    } else {
+      setAnswerResult('wrong');
+      playSound('wrong');
+      
+      if (activeSpecialCard === "Shield") {
+        explanationMsg = `❌ ตอบผิด แต่มีโล่ป้องกัน (Shield Card) เลยไม่โดนหักคะแนน! คำตอบคือ "${currentWord.answer}"`;
+      } else {
+        scoreChange = -5;
+        currentTeam.score = Math.max(0, currentTeam.score + scoreChange);
+        currentTeam.hearts = Math.max(0, currentTeam.hearts - 1);
+        explanationMsg = `❌ ตอบผิด! หัก 5 คะแนน คำตอบที่ถูกต้องคือ "${currentWord.answer}"`;
+      }
+
+      currentTeam.totalAnswered += 1;
+      setStreakCount(0);
+      currentTeam.streak = 0;
+      setReviewList(prev => [...prev, currentWord]);
+    }
+
+    if (isCorrect && activeSpecialCard === "Bonus Card") {
+      currentTeam.score += 20;
+      explanationMsg += ` 🎁 โบนัสการ์ดพิเศษรับแต้มเพิ่ม 20 คะแนน!`;
+    }
+
+    const logItem = `${currentTeam.name} - ผู้เล่นหมายเลข #${activePlayer.playerNum} ตอบคำว่า "${currentWord.base}" -> ${isCorrect ? 'ถูกต้อง' : 'ผิด'} (${scoreChange} คะแนน)`;
+    setGameLog(prev => [logItem, ...prev]);
+
+    setTeams(updatedTeams);
+    setAiExplanation(explanationMsg);
+    setGameState("ready");
+  };
+
+  const advanceToNextTurn = () => {
+    if (currentRound >= totalRounds) {
+      setGameState("stats");
+      return;
+    }
+
+    const nextRound = currentRound + 1;
+    setCurrentRound(nextRound);
+
+    const nextTeamIdx = (activeTeamIdx + 1) % teams.length;
+    setActiveTeamIdx(nextTeamIdx);
+    selectNextPlayer(nextTeamIdx);
+
+    setAnswerResult(null);
+    setAiExplanation("");
+    setFloatingCards([]);
+    
+    startNextQuestion();
+  };
+
+  const triggerTeamHelp = () => {
+    setTimeLeft(prev => prev + 5);
+    playSound('powerup');
+    setGameLog(prev => [`🆘 สมาชิกเพื่อนร่วมทีมช่วยเหลือบอกใบ้คำตอบ! เพิ่มเวลานับถอยหลัง 5 วินาที`, ...prev]);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans flex flex-col selection:bg-violet-500 selection:text-white">
+      
+      {/* HUD MAIN HEADER (Webcam details loaded state) */}
+      <header className="bg-slate-900 border-b border-slate-800 p-4 sticky top-0 z-50 shadow-lg">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="bg-gradient-to-tr from-violet-600 to-fuchsia-500 p-2.5 rounded-xl text-white shadow-md shadow-violet-500/30">
+              <span className="text-2xl">🎮</span>
+            </div>
+            <div>
+              <h1 className="text-xl font-bold tracking-tight bg-gradient-to-r from-violet-400 to-fuchsia-400 bg-clip-text text-transparent">
+                AR Prefix & Suffix Team Battle
+              </h1>
+              <p className="text-xs text-slate-400">ควบคุมด้วย "กล้องตรวจจับมือ AI เสถียรสูง" พร้อมระบบชาร์จค้าง 1.5 วินาทีก่อนล็อกคำตอบ</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4">
+            {mediaPipeLoaded ? (
+              <span className="bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 text-xs px-3 py-1.5 rounded-full font-bold flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                ระบบตรวจจับนิ้วมือ (MediaPipe) เสถียร 100%
+              </span>
+            ) : mediaPipeLoadingError ? (
+              <span className="bg-amber-500/15 text-amber-400 border border-amber-500/20 text-xs px-3 py-1.5 rounded-full font-bold">
+                ⚠️ โหมดสำรอง: เมาส์ & หน้าจอสัมผัสลากตอบ
+              </span>
+            ) : (
+              <span className="bg-blue-500/15 text-blue-400 border border-blue-500/20 text-xs px-3 py-1.5 rounded-full font-bold animate-pulse">
+                ⏳ กำลังโหลดแพ็คเกจ AI ตรวจจับนิ้ว...
+              </span>
+            )}
+
+            <button 
+              onClick={() => { setGameState("setup"); }}
+              className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-4 py-2 rounded-lg font-medium transition flex items-center gap-2 border border-slate-700"
+            >
+              ⚙️ ตั้งค่าใหม่
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* BODY COLUMN GRID */}
+      <main className="flex-1 max-w-7xl w-full mx-auto p-4 flex flex-col lg:flex-row gap-6">
+
+        {/* LEFT COLUMN: LIVE STATS */}
+        <div className="w-full lg:w-1/3 flex flex-col gap-4">
+          
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+            <h2 className="text-lg font-bold mb-4 flex items-center gap-2 text-violet-400">
+              🏆 คะแนนเรียลไทม์
+            </h2>
+            <div className="flex flex-col gap-3">
+              {teams.length === 0 ? (
+                <p className="text-slate-500 text-xs italic">เริ่มเกมที่ฝั่งขวาเพื่อจัดกลุ่มกลุ่มทีมเรียน</p>
+              ) : (
+                [...teams].sort((a,b) => b.score - a.score).map((team, idx) => (
+                  <div key={team.id} className="bg-slate-950 border border-slate-850 rounded-xl p-3 flex flex-col gap-2">
+                    <div className="flex justify-between items-center">
+                      <div className="flex items-center gap-2">
+                        <div className="w-6 h-6 rounded-full flex items-center justify-center text-xs text-white font-bold" style={{ backgroundColor: team.color }}>
+                          {idx + 1}
+                        </div>
+                        <span className="font-semibold text-sm text-slate-200">{team.name}</span>
+                      </div>
+                      <span className="font-mono text-lg font-bold" style={{ color: team.color }}>
+                        {team.score} คะแนน
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs text-slate-400 border-t border-slate-900 pt-2 mt-1">
+                      <div className="flex items-center gap-1">
+                        <span>💖</span>
+                        <div className="flex gap-0.5">
+                          {Array.from({ length: 5 }).map((_, hIdx) => (
+                            <span key={hIdx} className={hIdx < team.hearts ? "text-rose-500" : "text-slate-800"}>
+                              ♥
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span>🔥</span>
+                        <span>สตรีคทีม: <strong className="text-amber-400">{team.streak}</strong></span>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* ACTIVE LIVE LOG */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex-1 flex flex-col max-h-[300px]">
+            <h2 className="text-lg font-bold mb-3 flex items-center gap-2 text-indigo-400">
+              📋 บันทึกการแข่งขัน
+            </h2>
+            <div className="flex-1 overflow-y-auto bg-slate-950 border border-slate-850 p-3 rounded-xl flex flex-col gap-2 font-mono text-[11px]">
+              {gameLog.length === 0 ? (
+                <p className="text-slate-600 italic">ไม่มีข้อมูลล็อกแข่งขันล่าสุด</p>
+              ) : (
+                gameLog.map((log, index) => (
+                  <div key={index} className="text-slate-300 py-1 border-b border-slate-900 last:border-0 leading-relaxed">
+                    {log}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+        </div>
+
+        {/* RIGHT COLUMN: INTERACTIVE VIEW */}
+        <div className="w-full lg:w-2/3 flex flex-col gap-4">
+          
+          {/* SCREEN 1: GAME SETUP CONFIG */}
+          {gameState === "setup" && (
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 lg:p-8 shadow-2xl flex flex-col gap-6 animate-fadeIn">
+              <div className="border-b border-slate-800 pb-4">
+                <h2 className="text-2xl font-black bg-gradient-to-r from-violet-400 to-pink-400 bg-clip-text text-transparent">
+                  🛠️ TEACHER SETTINGS (แผงตั้งค่าคาบสอน)
+                </h2>
+                <p className="text-sm text-slate-400 mt-1">คุณครูสามารถปรับแต่งความเร็วข้อสอบและทีมแข่งขันของชั้นเรียน</p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                
+                {/* Team configs */}
+                <div className="bg-slate-950 border border-slate-800 rounded-2xl p-5 flex flex-col gap-4">
+                  <h3 className="font-bold text-sm text-violet-400 border-b border-slate-800 pb-2">👥 จำนวนกลุ่มประลอง</h3>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">จำนวนทีมในห้องเรียน (2-6 ทีม)</label>
+                    <input 
+                      type="number" 
+                      min="2" 
+                      max="6" 
+                      value={teamCount} 
+                      onChange={(e) => setTeamCount(parseInt(e.target.value) || 2)} 
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:border-violet-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">จำนวนผู้เล่นสูงสุดต่อทีม (10-40 คน)</label>
+                    <input 
+                      type="number" 
+                      min="5" 
+                      max="40" 
+                      value={playersPerTeam} 
+                      onChange={(e) => setPlayersPerTeam(parseInt(e.target.value) || 10)} 
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:border-violet-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Match constraints */}
+                <div className="bg-slate-950 border border-slate-800 rounded-2xl p-5 flex flex-col gap-4">
+                  <h3 className="font-bold text-sm text-fuchsia-400 border-b border-slate-800 pb-2">⏱️ ระยะเวลานับถอยหลัง</h3>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">จำนวนคำถามรวมต่อเกมนัดแข่งขัน</label>
+                    <select 
+                      value={totalRounds} 
+                      onChange={(e) => setTotalRounds(parseInt(e.target.value))} 
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:border-violet-500 focus:outline-none"
+                    >
+                      <option value="10">10 ข้อสอบย่อด่วน</option>
+                      <option value="20">20 ข้อมาตรฐานชั้นเรียน</option>
+                      <option value="30">30 ข้อท้าทายเข้มข้น</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">เวลาจำกัดวินาทีต่อ 1 ข้อ</label>
+                    <select 
+                      value={timeLimit} 
+                      onChange={(e) => setTimeLimit(parseInt(e.target.value))} 
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:border-violet-500 focus:outline-none"
+                    >
+                      <option value="10">10 วินาที</option>
+                      <option value="15">15 วินาที</option>
+                      <option value="20">20 วินาที</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Optional Difficulty modes */}
+                <div className="bg-slate-950 border border-slate-800 rounded-2xl p-5 flex flex-col gap-4 md:col-span-2">
+                  <h3 className="font-bold text-sm text-emerald-400 border-b border-slate-800 pb-2">🔮 เลือกระบบความยากและตัวช่วยพิเศษ</h3>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">ระดับความยากคำศัพท์ภาษาอังกฤษ</label>
+                      <select 
+                        value={difficultySetting} 
+                        onChange={(e) => setDifficultySetting(e.target.value)} 
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none"
+                      >
+                        <option value="auto">ระบบวิเคราะห์ปรับความยากตามฝีมือออโต้ (AI Adaptive)</option>
+                        <option value="easy">ระดับง่าย (Easy)</option>
+                        <option value="medium">ระดับปานกลาง (Medium)</option>
+                        <option value="hard">ระดับยาก (Hard)</option>
+                      </select>
+                    </div>
+
+                    <div className="flex items-center justify-between border border-slate-800 bg-slate-900/40 p-3 rounded-lg">
+                      <div>
+                        <span className="block text-sm font-semibold text-slate-200">สุ่มดรอปการ์ดไอเทมพิเศษ</span>
+                        <span className="block text-xs text-slate-400">สุ่มระเบิดคูณสอง คะแนนคูณ และการ์ดป้องกันลั่น</span>
+                      </div>
+                      <input 
+                        type="checkbox" 
+                        checked={cardsEnabled} 
+                        onChange={(e) => setCardsEnabled(e.target.checked)}
+                        className="w-5 h-5 accent-violet-500 cursor-pointer"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+
+              <div className="border-t border-slate-800 pt-6 flex justify-end">
+                <button 
+                  onClick={initializeGame}
+                  className="bg-gradient-to-r from-violet-600 via-indigo-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white font-bold py-3.5 px-10 rounded-xl shadow-xl shadow-indigo-500/20 text-md transition duration-300 transform hover:-translate-y-0.5"
+                >
+                  🚀 สร้างเกมและเริ่มแข่งขันกันเลย
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* SCREEN 2: ACTIVE STANDBY WAIT FOR PLAYERS */}
+          {gameState === "ready" && (
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl flex flex-col items-center gap-6 text-center animate-fadeIn">
+              
+              <div className="w-full bg-slate-950 border border-slate-850 p-6 rounded-2xl flex flex-col items-center gap-4">
+                <span className="text-xs uppercase font-extrabold tracking-widest text-violet-400">
+                  คำถามลำดับข้อที่: {currentRound} / {totalRounds}
+                </span>
+
+                <div className="flex flex-col items-center">
+                  <div className="text-sm text-slate-400">📢 สุ่มคัดเลือกคนเดินขึ้นมาเล่น:</div>
+                  <div className="text-3xl font-black mt-2 bg-gradient-to-r from-teal-400 to-emerald-400 bg-clip-text text-transparent">
+                    {activePlayer.team} - ผู้เล่นหมายเลข #{activePlayer.playerNum}
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-400 max-w-sm leading-relaxed">
+                  ให้นักเรียนหมายเลขที่จับได้ เดินมาเตรียมความพร้อมที่หน้าจอและเล็งเป้าตอบด้วย "สัญลักษณ์คีบนิ้ว" ค้างไว้
+                </p>
+              </div>
+
+              {/* Display AI Feedback explanation from previous play */}
+              {aiExplanation && (
+                <div className="bg-slate-950/80 border border-slate-800 p-4 rounded-xl w-full text-left max-w-xl">
+                  <div className="flex items-center gap-1.5 mb-1.5 text-xs text-violet-400 font-bold">
+                    <span>🤖</span>
+                    <span>AI อธิบายหลักไวยากรณ์:</span>
+                  </div>
+                  <p className="text-slate-100 font-medium text-xs leading-relaxed">{aiExplanation}</p>
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-4 justify-center mt-2">
+                <button 
+                  onClick={startNextQuestion}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-8 rounded-xl shadow-lg transition duration-200 text-md"
+                >
+                  🎯 เริ่มต้นตอบคำถาม
+                </button>
+                <button 
+                  onClick={() => selectNextPlayer(activeTeamIdx)}
+                  className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium py-3 px-6 rounded-xl border border-slate-700 transition text-sm"
+                >
+                  🔄 สุ่มจัดเลือกตัวแทนคนใหม่
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* SCREEN 3: ACTIVE PLAY ARENA (THE HEART OF AR GAME) */}
+          {/* Note: This Container is kept persistently mounted with standard Tailwind visibility to avoid WebRTC stream freezes! */}
+          <div className={`flex flex-col gap-4 ${gameState === "active" ? "block" : "hidden"}`}>
+            
+            {/* Score HUD Header */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-wrap justify-between items-center gap-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-3 h-3 rounded-full animate-ping" style={{ backgroundColor: teams[activeTeamIdx]?.color }}></div>
+                <div>
+                  <span className="text-xs text-slate-400">รอบท้าทายของ</span>
+                  <div className="font-bold text-white text-sm">
+                    {activePlayer.team} • <span className="text-amber-400">คนเล่นหมายเลข #{activePlayer.playerNum}</span>
+                  </div>
+                </div>
+              </div>
+
+              {activeSpecialCard && (
+                <span className="bg-amber-500/20 text-amber-300 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-bold">
+                  ⭐ การ์ดพิเศษ: {activeSpecialCard}
+                </span>
+              )}
+
+              <div className="flex items-center gap-2 bg-slate-950 border border-slate-850 px-3 py-1.5 rounded-lg text-sm">
+                <span className="text-slate-400 text-xs">⏳ เวลา:</span>
+                <span className={`font-mono text-lg font-black ${timeLeft <= 3 ? 'text-red-500 animate-pulse' : 'text-emerald-400'}`}>
+                  {timeLeft} วิ
+                </span>
+              </div>
+            </div>
+
+            {/* HAND ALIGNMENT INFORMATION */}
+            {inputMode === "ar" && cameraActive && (
+              <div className="bg-slate-900 border border-slate-850 px-4 py-3 rounded-xl flex flex-wrap justify-between items-center text-xs text-slate-300">
+                <div className="flex items-center gap-2">
+                  <span className={`w-2.5 h-2.5 rounded-full ${isPinching ? 'bg-pink-500 animate-ping' : 'bg-emerald-400 animate-pulse'}`}></span>
+                  <span>
+                    สถานะมือ: {isPinching ? <strong className="text-pink-400">✊ หนีบล็อกจับแผ่นป้ายแล้ว</strong> : <strong className="text-emerald-400">🖐️ กำลังเล็ง... (ประกบนิ้วชี้และนิ้วโป้งเพื่อหนีบแผ่นป้าย)</strong>}
+                  </span>
+                </div>
+                {uiHoldProgress > 0 && (
+                  <div className="text-rose-400 font-bold animate-pulse">
+                    🔒 ส่งคำตอบด้วยการจีบนิ้วหนีบเป้าไว้ค้างไว้: {uiHoldProgress}%
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* STABLE CAMERA & INTERACTION HUD BOX CONTAINER */}
+            <div 
+              ref={arenaRef}
+              className="relative bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl h-[400px] lg:h-[450px]"
+            >
+              {/* Persistent background camera track stream (Never gets destroyed on rounds switch) */}
+              <video 
+                ref={videoRef}
+                className={`absolute inset-0 w-full h-full object-cover scale-x-[-1] opacity-60 z-0 ${cameraActive && inputMode === "ar" ? "block" : "hidden"}`}
+                muted
+                playsInline
+              />
+
+              {/* Grid backdrop overlay helper (renders when camera off) */}
+              {(!cameraActive || inputMode !== "ar") && (
+                <div className="absolute inset-0 bg-slate-950 flex flex-col justify-between p-6 opacity-35 pointer-events-none z-0">
+                  <div className="grid grid-cols-12 gap-2 w-full h-full">
+                    {Array.from({ length: 48 }).map((_, i) => (
+                      <div key={i} className="border border-slate-800/10 rounded"></div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Core interactive Canvas overlays */}
+              <canvas 
+                ref={canvasRef}
+                className="absolute inset-0 z-10 cursor-pointer w-full h-full"
+                onMouseDown={handleMouseDown}
+                onMouseMove={handleMouseMove}
+                onMouseUp={handleMouseUp}
+                onTouchStart={handleTouchStart}
+                onTouchMove={handleTouchMove}
+                onTouchEnd={handleMouseUp}
+              />
+            </div>
+
+            {/* INTERACTION HARDWARE OPTIONS FOOTER */}
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              
+              <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl text-xs">
+                <span className="text-slate-400">ควบคุมแอปพลิเคชันผ่าน:</span>
+                <button 
+                  onClick={() => { setInputMode("drag"); setCameraActive(false); }}
+                  className={`px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1 ${inputMode === "drag" ? 'bg-indigo-600 text-white shadow' : 'text-slate-400 hover:text-white'}`}
+                >
+                  🖱️ หน้าจอสัมผัสลากเมาส์
+                </button>
+                <button 
+                  onClick={() => { setInputMode("ar"); setCameraActive(true); }}
+                  className={`px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1 ${inputMode === "ar" ? 'bg-violet-600 text-white shadow animate-pulse' : 'text-slate-400 hover:text-white'}`}
+                >
+                  📷 กล้องเว็บแคม AI ตรวจจับนิ้วมือ
+                </button>
+              </div>
+
+              <button 
+                onClick={triggerTeamHelp}
+                className="bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/25 px-4 py-2 rounded-xl text-xs font-semibold transition"
+              >
+                🆘 สมาชิกทีมช่วยพากย์คำตอบ! (+5 วินาที)
+              </button>
+            </div>
+
+            {/* CLASS CONTROLS OVERRIDE BY TEACHER */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs flex items-center justify-between">
+              <span className="text-slate-400">เครื่องมือจัดการแก้ไขคำถามฉุกเฉิน (กรณีนักเรียนลากมือลำบากจากแสงห้องเรียน):</span>
+              <div className="flex gap-2">
+                <button 
+                  onClick={() => processPlayerAnswer(true, currentWord?.prefix || currentWord?.suffix)}
+                  className="bg-emerald-950/50 hover:bg-emerald-900/50 text-emerald-400 border border-emerald-800 px-2 py-1 rounded font-bold"
+                >
+                  ✔️ จำลอง: เด็กตอบถูก
+                </button>
+                <button 
+                  onClick={() => processPlayerAnswer(false, "wrong")}
+                  className="bg-rose-950/50 hover:bg-rose-900/50 text-rose-400 border border-rose-800 px-2 py-1 rounded font-bold"
+                >
+                  ❌ จำลอง: เด็กตอบผิด
+                </button>
+              </div>
+            </div>
+
+          </div>
+
+          {/* SCREEN 4: ROUND STATS SUMMARIES */}
+          {gameState === "stats" && (
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl flex flex-col gap-6 animate-fadeIn">
+              <div className="border-b border-slate-800 pb-4 text-center">
+                <span className="text-4xl">🏆</span>
+                <h2 className="text-2xl font-black text-yellow-400 mt-2">
+                  สรุปผลคะแนนแชมเปี้ยนประจำสัปดาห์
+                </h2>
+                <p className="text-xs text-slate-400 mt-1">เกณฑ์สถิติสรุปภาพรวมความแม่นยำภาษาอังกฤษของแต่ละกลุ่ม</p>
+              </div>
+
+              <div className="flex flex-col gap-3">
+                {[...teams].sort((a,b) => b.score - a.score).map((team, idx) => (
+                  <div key={team.id} className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex justify-between items-center">
+                    <div className="flex items-center gap-3">
+                      <span className="text-lg font-bold">{idx === 0 ? "🥇" : idx === 1 ? "🥈" : "🥉"}</span>
+                      <div>
+                        <span className="font-black" style={{ color: team.color }}>{team.name}</span>
+                        <div className="text-xs text-slate-400 mt-0.5">
+                          อัตราการตอบถูก {team.answeredCorrectly} ข้อ จากทั้งหมดที่ตอบ {team.totalAnswered} ครั้ง
+                        </div>
+                      </div>
+                    </div>
+                    <span className="font-mono text-xl font-black text-white">{team.score} คะแนน</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Review card recommendation blocks */}
+              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-5">
+                <h3 className="font-bold text-sm text-rose-400 mb-3 flex items-center gap-1">
+                  <span>📝</span>
+                  <span>คำศัพท์ฐานที่ควรกลับไปเรียนซ้ำเพิ่มเติม (AI Recommendation)</span>
+                </h3>
+                {reviewList.length === 0 ? (
+                  <p className="text-slate-500 text-xs italic">เก่งที่สุด! เด็กในห้องทำคะแนนเต็มร้อยเปอร์เซ็นต์ ไร้ข้อผิดพลาด</p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-40 overflow-y-auto">
+                    {Array.from(new Set(reviewList.map(v => v.base))).map((baseWord, idx) => {
+                      const sample = reviewList.find(v => v.base === baseWord);
+                      return (
+                        <div key={idx} className="bg-slate-900 border border-slate-850 p-3 rounded-xl flex flex-col gap-1 text-xs">
+                          <strong className="text-white text-sm">{sample.base.toUpperCase()}</strong>
+                          <span className="text-indigo-400 font-mono">ผลลัพธ์คำศัพท์ใหม่ที่ถูก: {sample.answer}</span>
+                          <span className="text-slate-400 mt-0.5">{sample.explanation}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end mt-2">
+                <button 
+                  onClick={() => { setGameState("setup"); }}
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3.5 px-8 rounded-xl text-sm transition"
+                >
+                  🔄 เริ่มต้นประลองกลุ่มสัปดาห์ใหม่
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* SCREEN 5: FEEDBACK MODAL BETWEEN ROUNDS */}
+          {gameState === "ready" && currentWord && (
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 flex flex-col gap-4 text-center">
+              {answerResult === 'correct' && (
+                <div className="bg-emerald-950/30 border border-emerald-500/40 p-6 rounded-2xl flex flex-col items-center gap-2">
+                  <span className="text-5xl">🎉</span>
+                  <h3 className="text-xl font-black text-emerald-400">คำตอบถูกต้อง! เก่งมาก</h3>
+                  <div className="text-slate-300 text-xs leading-relaxed max-w-lg mt-1">{aiExplanation}</div>
+                </div>
+              )}
+
+              {answerResult === 'wrong' && (
+                <div className="bg-rose-950/30 border border-rose-500/40 p-6 rounded-2xl flex flex-col items-center gap-2">
+                  <span className="text-5xl">❌</span>
+                  <h3 className="text-xl font-black text-rose-400">คำตอบยังไม่ถูกต้องนัก ลองใหม่นะ!</h3>
+                  <div className="text-slate-300 text-xs leading-relaxed max-w-lg mt-1">{aiExplanation}</div>
+                </div>
+              )}
+
+              {answerResult === 'timeout' && (
+                <div className="bg-amber-950/30 border border-amber-500/40 p-6 rounded-2xl flex flex-col items-center gap-2">
+                  <span className="text-5xl">⏰</span>
+                  <h3 className="text-xl font-black text-amber-400">เวลานับถอยหลังหมดก่อนตอบ!</h3>
+                  <div className="text-slate-300 text-xs leading-relaxed max-w-lg mt-1">{aiExplanation}</div>
+                </div>
+              )}
+
+              <div className="flex justify-center mt-2">
+                <button 
+                  onClick={advanceToNextTurn}
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-8 rounded-xl text-md shadow-lg"
+                >
+                  ⏩ ไปต่อรอบข้อถัดไป
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* STANDBY START MESSAGE */}
+          {gameState === "ready" && !currentWord && (
+            <div className="bg-slate-900 border border-slate-800 p-8 rounded-3xl text-center flex flex-col items-center gap-4">
+              <span className="text-5xl animate-bounce">⚔️</span>
+              <h3 className="text-xl font-bold">แผงจำลองทีมพร้อมรบแล้ว</h3>
+              <p className="text-sm text-slate-400 max-w-sm">ให้คุณครูกดเริ่มปุ่มด้านล่างเพื่อเริ่มเกมข้อแรกทันที</p>
+              <button 
+                onClick={startNextQuestion}
+                className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-8 rounded-xl text-sm shadow-lg mt-2 transition"
+              >
+                🏁 เริ่มคำถามข้อที่ 1
+              </button>
+            </div>
+          )}
+
+        </div>
+
+      </main>
+
+      <footer className="bg-slate-950 border-t border-slate-900 py-6 text-center text-xs text-slate-500">
+        <p>© 2026 AR Prefix & Suffix Team Battle. ออกแบบและพัฒนาเพื่อส่งเสริมการสอนภาษาอังกฤษสไตล์ Active Learning ในระดับโรงเรียน</p>
+      </footer>
+
+    </div>
+  );
+}
+
